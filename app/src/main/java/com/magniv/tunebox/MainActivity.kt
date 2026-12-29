@@ -89,7 +89,7 @@ private fun extractVideoId(value: String): String? = try {
             host == "youtu.be" -> uri.lastPathSegment
             host == "youtube.com" || host.endsWith(".youtube.com") -> when {
                 uri.path == "/watch" -> uri.getQueryParameter("v")
-                uri.pathSegments.firstOrNull() in listOf("embed", "shorts", "live") -> uri.pathSegments.getOrNull(1)
+                uri.pathSegments.firstOrNull()?.let { it in listOf("embed", "shorts", "live") } == true -> uri.pathSegments.getOrNull(1)
                 else -> null
             }
             else -> null
