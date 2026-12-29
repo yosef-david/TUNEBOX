@@ -17,6 +17,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -36,6 +37,7 @@ import org.json.JSONObject
 
 private val ComponentActivity.dataStore by preferencesDataStore(name = "tunebox_settings")
 private val CHANNELS_KEY = stringPreferencesKey("approved_channels")
+private val PLAYBACK_MODE_KEY = stringPreferencesKey("playback_mode")
 
 data class ApprovedChannel(val name: String, val url: String)
 
@@ -46,7 +48,13 @@ class MainActivity : ComponentActivity() {
             TuneBoxApp(
                 loadChannels = { dataStore.data.map { decodeChannels(it[CHANNELS_KEY] ?: "[]") } },
                 saveChannels = { channels -> dataStore.edit { it[CHANNELS_KEY] = encodeChannels(channels) } },
-                openChannel = { url -> startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
+                loadMode = { dataStore.data.map { it[PLAYBACK_MODE_KEY] ?: "video" } },
+                saveMode = { mode -> dataStore.edit { it[PLAYBACK_MODE_KEY] = mode } },
+                openChannel = { url, mode ->
+                    val original = Uri.parse(url)
+                    val target = if (mode == "music") original.buildUpon().authority("music.youtube.com").build() else original
+                    startActivity(Intent(Intent.ACTION_VIEW, target))
+                }
             )
         }
     }
@@ -80,7 +88,9 @@ private fun isYouTubeUrl(value: String): Boolean = try {
 fun TuneBoxApp(
     loadChannels: () -> kotlinx.coroutines.flow.Flow<List<ApprovedChannel>>,
     saveChannels: suspend (List<ApprovedChannel>) -> Unit,
-    openChannel: (String) -> Unit
+    loadMode: () -> kotlinx.coroutines.flow.Flow<String>,
+    saveMode: suspend (String) -> Unit,
+    openChannel: (String, String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val channels by loadChannels().collectAsState(initial = emptyList())
@@ -89,6 +99,8 @@ fun TuneBoxApp(
     var name by remember { mutableStateOf("") }
     var url by remember { mutableStateOf("") }
     var error by remember { mutableStateOf("") }
+    var showSettings by remember { mutableStateOf(false) }
+    val playbackMode by loadMode().collectAsState(initial = "video")
     val filtered = channels.filter { it.name.contains(query, ignoreCase = true) }
 
     MaterialTheme(colorScheme = darkColorScheme(
@@ -103,9 +115,16 @@ fun TuneBoxApp(
         }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 20.dp)) {
                 Spacer(Modifier.height(24.dp))
-                Text("TUNEBOX", color = Color(0xFFB6F36B), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
-                Text("המוזיקה שלך.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
-                Text("רק הערוצים שאישרת.", color = Color.LightGray, fontSize = 14.sp)
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.weight(1f)) {
+                        Text("TUNEBOX", color = Color(0xFFB6F36B), fontSize = 13.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+                        Text("המוזיקה שלך.", color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("רק הערוצים שאישרת.", color = Color.LightGray, fontSize = 14.sp)
+                    }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(Icons.Default.Settings, "הגדרות", tint = Color(0xFFB6F36B))
+                    }
+                }
                 Spacer(Modifier.height(22.dp))
                 OutlinedTextField(
                     value = query, onValueChange = { query = it }, modifier = Modifier.fillMaxWidth(),
@@ -150,7 +169,7 @@ fun TuneBoxApp(
                                     Text(channel.name, color = Color.White, fontWeight = FontWeight.SemiBold)
                                     Text("ערוץ מאושר", color = Color(0xFFB6F36B), fontSize = 12.sp)
                                 }
-                                IconButton(onClick = { openChannel(channel.url) }) {
+                                IconButton(onClick = { openChannel(channel.url, playbackMode) }) {
                                     Icon(Icons.Default.OpenInNew, "פתיחת הערוץ ב-YouTube", tint = Color(0xFFB6F36B))
                                 }
                                 IconButton(onClick = { scope.launch { saveChannels(channels.filterNot { it.url == channel.url }) } }) {
@@ -162,6 +181,35 @@ fun TuneBoxApp(
                 }
                 Text("ההפעלה מתבצעת ב-YouTube הרשמי. האפליקציה אינה מורידה מוזיקה.", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(bottom = 10.dp))
             }
+        }
+        
+if (showSettings) {
+            AlertDialog(
+                onDismissRequest = { showSettings = false },
+                title = { Text("הגדרות הפעלה") },
+                text = {
+                    Column {
+                        Text("בחר באיזו אפליקציית YouTube לפתוח ערוצים:", color = Color.Gray, fontSize = 13.sp)
+                        Spacer(Modifier.height(12.dp))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = playbackMode == "video", onClick = { scope.launch { saveMode("video") } })
+                            Column {
+                                Text("מצב וידאו", fontWeight = FontWeight.SemiBold)
+                                Text("פתיחה ב-YouTube עם סרטונים", color = Color.Gray, fontSize = 12.sp)
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            RadioButton(selected = playbackMode == "music", onClick = { scope.launch { saveMode("music") } })
+                            Column {
+                                Text("מצב מוזיקה", fontWeight = FontWeight.SemiBold)
+                                Text("פתיחה ב-YouTube Music, אם זמין", color = Color.Gray, fontSize = 12.sp)
+                            }
+                        }
+                        Text("המצב נשמר במכשיר. ההפעלה מתבצעת בשירות YouTube הרשמי; הזמינות תלויה באפליקציה ובקישור.", color = Color.Gray, fontSize = 11.sp, modifier = Modifier.padding(top = 10.dp))
+                    }
+                },
+                confirmButton = { TextButton(onClick = { showSettings = false }) { Text("סגירה") } }
+            )
         }
         if (showAdd) {
             AlertDialog(
