@@ -82,17 +82,20 @@ private fun isYouTubeVideoUrl(value: String): Boolean = extractVideoId(value) !=
 private fun extractVideoId(value: String): String? = try {
     val uri = Uri.parse(value.trim())
     val host = (uri.host ?: "").lowercase()
-    if (uri.scheme != "https") return null
-    val id = when {
-        host == "youtu.be" -> uri.lastPathSegment
-        host == "youtube.com" || host.endsWith(".youtube.com") -> when {
-            uri.path == "/watch" -> uri.getQueryParameter("v")
-            uri.pathSegments.firstOrNull() in listOf("embed", "shorts", "live") -> uri.pathSegments.getOrNull(1)
+    if (uri.scheme != "https") {
+        null
+    } else {
+        val id = when {
+            host == "youtu.be" -> uri.lastPathSegment
+            host == "youtube.com" || host.endsWith(".youtube.com") -> when {
+                uri.path == "/watch" -> uri.getQueryParameter("v")
+                uri.pathSegments.firstOrNull() in listOf("embed", "shorts", "live") -> uri.pathSegments.getOrNull(1)
+                else -> null
+            }
             else -> null
         }
-        else -> null
+        id?.takeIf { isValidVideoId(it) }
     }
-    id?.takeIf { isValidVideoId(it) }
 } catch (_: Exception) { null }
 
 @Composable
